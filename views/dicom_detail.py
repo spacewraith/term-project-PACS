@@ -36,6 +36,7 @@ def render_dicom_detail_ui() -> None:
                 "<div style='height: 100%; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; font-weight: 600;'>영상 표시 화면</div>",
                 unsafe_allow_html=True,
             )
+            st.image("images/sample_image.jpg", caption="샘플 이미지", width=400) 
             #render_image_viewer_canvas(active_tool=st.session_state.get("active_tool"))
 
     # 우측: 상단 환자 정보 표시 영역 / 하단 판독문 표시/작성 영역 + 저장 버튼
