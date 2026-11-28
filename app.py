@@ -1,6 +1,7 @@
 import streamlit as st
 from views.auth_login import render_login_ui
 from views.auth_signup import render_signup_ui
+from views.dicom_list import render_dicom_list_ui
 
 
 # 프로그램 시작점
@@ -38,3 +39,5 @@ if page == "login":
     render_login_ui()
 if page == "signup":
     render_signup_ui()
+if page == "list":
+    render_dicom_list_ui()
