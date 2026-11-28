@@ -19,12 +19,26 @@ def render_dicom_list_ui() -> None:
             st.markdown("<div style='height: 0.6rem;'></div>", unsafe_allow_html=True)
             st.markdown('<div class="box-heading">dicom 리스트 영역</div>', unsafe_allow_html=True)
 
-            df = None
-            selected_row = None
+            #df = None
+            #selected_row = None
+
+            sample_records = [
+                {
+                    "환자id": "PT-0001",
+                    "환자 이름": "남재희",
+                    "성별/나이": "M / 24세",
+                    "검사일": "2026-11-28",
+                    "부위": "흉부 (Chest)",
+                    "모달리티": "CT",
+                    "판독 소견": "특이 이상 소견 없음 (예시 데이터)",
+                }
+            ]
+            df = pd.DataFrame(sample_records)
+            selected_row = sample_records[0]
 
             if df is not None and not df.empty:
                 event = st.dataframe(
-                    df,
+                    df[["환자id", "환자 이름", "성별/나이", "검사일", "부위", "모달리티"]],
                     use_container_width=True,
                     hide_index=True,
                     on_select="rerun",
