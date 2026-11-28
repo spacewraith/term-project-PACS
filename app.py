@@ -1,4 +1,13 @@
 import streamlit as st
+from views.auth_login import render_login_ui
+
+
+#프로그램 시작점
+#page의 값에 따라 다른 화면을 불러온다.
+#
+#starting point of service
+#Loads a different page based on the value of 'page'
+
 
 st.set_page_config(page_title="PACS", layout="wide")
 
