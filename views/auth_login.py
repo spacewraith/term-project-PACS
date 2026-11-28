@@ -4,7 +4,7 @@ import streamlit as st
 # UI 외형 렌더링
 # ==========================================
 
-def render_login_ui(service_name: str = "서비스 이름") -> None:
+def render_login_ui(service_name: str = "로그인") -> None:
 
     _, center_col, _ = st.columns([1, 1.3, 1])
 

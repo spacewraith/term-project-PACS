@@ -1,12 +1,13 @@
 import streamlit as st
 from views.auth_login import render_login_ui
+from views.auth_signup import render_signup_ui
 
 
-#프로그램 시작점
-#page의 값에 따라 다른 화면을 불러온다.
+# 프로그램 시작점
+# page의 값에 따라 다른 화면을 불러온다.
 #
-#starting point of service
-#Loads a different page based on the value of 'page'
+# starting point of service
+# Loads a different page based on the value of 'page'
 
 
 st.set_page_config(page_title="PACS", layout="wide")
@@ -35,3 +36,5 @@ st.header(page)
 
 if page == "login":
     render_login_ui()
+if page == "signup":
+    render_signup_ui()
