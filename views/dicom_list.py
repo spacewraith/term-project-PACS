@@ -44,6 +44,7 @@ def render_dicom_list_ui() -> None:
     with right_col:
         with st.container(border=True):
             st.markdown('<div class="box-heading">미리보기 영역</div>', unsafe_allow_html=True)
+            st.image("images/sample_image.jpg", caption="샘플 이미지", width=400) 
             #render_preview_thumbnail(selected_row=selected_row)
 
         st.markdown("<div style='height: 0.8rem;'></div>", unsafe_allow_html=True)
