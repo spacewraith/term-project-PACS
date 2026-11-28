@@ -32,3 +32,6 @@ with st.sidebar:
 page = st.session_state["page"]
 
 st.header(page)
+
+if page == "login":
+    render_login_ui()
