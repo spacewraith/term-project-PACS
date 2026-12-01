@@ -2,6 +2,87 @@ import pandas as pd
 import streamlit as st
 
 # ==========================================
+# 저장소 조회 함수 (구현 필요 / 현재 예시 데이터 반환)
+# ==========================================
+
+def fetch_users() -> list[dict]:
+    """사용자 목록을 조회해 반환하는 저장소 함수입니다.
+
+    [구현해야 할 내용]
+    1. Firestore users 컬렉션(또는 사용자 저장소)에서 전체 사용자 문서 조회
+    2. [{"uid": ..., "display_name": ..., "email": ..., "role": ...}, ...] 형태 반환
+       (uid는 문서 ID)
+    """
+    # TODO: 실제 저장소 조회 코드로 교체
+    return [
+        {"uid": "u_admin_1", "display_name": "김관리", "email": "admin@pacs.local", "role": "admin"},
+        {"uid": "u_reg_1", "display_name": "이등록", "email": "reg@pacs.local", "role": "registrar"},
+        {"uid": "u_rev_1", "display_name": "박판독", "email": "rev1@pacs.local", "role": "reviewer"},
+        {"uid": "u_rev_2", "display_name": "최검토", "email": "rev2@pacs.local", "role": "reviewer"},
+    ]
+
+
+def fetch_studies() -> list[dict]:
+    """검사 목록을 조회해 반환하는 저장소 함수입니다.
+
+    [구현해야 할 내용]
+    1. Firestore studies 컬렉션(또는 검사 저장소)에서 전체 검사 문서 조회
+    2. registered_by, reviewer는 uid로 저장되어 있으므로
+       화면에 보여줄 때는 fetch_users() 결과로 이름(display_name)으로 바꾸기
+    3. [{"study_id": ..., "patient_name": ..., "patient_id": ..., "study_date": ...,
+        "registered_by": ..., "reviewer": ..., "status": ...}, ...] 형태 반환
+    """
+    # TODO: 실제 저장소 조회 코드로 교체
+    return [
+        {
+            "study_id": "STD-101",
+            "patient_name": "남재희",
+            "patient_id": "PT-0001",
+            "study_date": "2026-11-28",
+            "registered_by": "이등록",
+            "reviewer": "박판독",
+            "status": "registered",
+        },
+        {
+            "study_id": "STD-102",
+            "patient_name": "한지민",
+            "patient_id": "PT-0002",
+            "study_date": "2026-11-29",
+            "registered_by": "이등록",
+            "reviewer": "최검토",
+            "status": "reviewed",
+        },
+    ]
+
+
+# ==========================================
+# 동작 함수 (구현 필요)
+# ==========================================
+
+def handle_update_role(uid: str, role: str) -> None:
+    """사용자 역할 '변경 저장' 버튼 클릭 시 호출되는 함수입니다.
+
+    [구현해야 할 내용]
+    1. 자기 자신의 관리자 권한 해제 방지 검증
+       (uid == st.session_state["user"]["uid"] 이고 role != "admin" 이면 st.error 후 종료)
+    2. Firestore users/{uid} 문서의 role 업데이트
+    3. 사용자 이름 캐시가 있다면 초기화, st.toast("역할을 변경했습니다.") 후 st.rerun() 호출
+    """
+    # TODO: 위 내용을 구현한 뒤 아래 줄을 지우세요.
+    st.write(f"역할 변경 요청: uid={uid}, role={role}")
+
+
+def handle_change_reviewer(study_id: str, reviewer_uid: str) -> None:
+    """검토 담당자 '배정 변경' 버튼 클릭 시 호출되는 함수입니다.
+
+    [구현해야 할 내용]
+    1. Firestore studies/{study_id} 문서의 reviewer를 reviewer_uid로 갱신
+    2. st.toast("검토 담당자를 변경했습니다.") 후 st.rerun() 호출
+    """
+    # TODO: 위 내용을 구현한 뒤 아래 줄을 지우세요.
+    st.write(f"검토 담당자 변경 요청: study_id={study_id}, reviewer_uid={reviewer_uid}")
+
+# ==========================================
 # UI 외형 렌더링
 # ==========================================
 
@@ -9,8 +90,7 @@ def render_admin_ui() -> None:
     st.markdown('<div class="list-page-title">관리</div>', unsafe_allow_html=True)
     tab_users, tab_assign = st.tabs(["사용자 역할", "검토 담당자 배정"])
 
-    # users = fetch_users() or []
-    users = []
+    users = fetch_users() or []
     role_labels = {
         "admin": "관리 담당자",
         "registrar": "등록 담당자",
@@ -56,16 +136,15 @@ def render_admin_ui() -> None:
                     key=f"role_{uid}",
                 )
                 if st.button("변경 저장", type="primary", key="btn_update_role"):
-                    # handle_update_role(uid=uid, role=role)
-                    st.write(f"역할 변경 요청: uid={uid}, role={role}")
+                    handle_update_role(uid=uid, role=role)
 
     # 2. 검토 담당자 배정 탭
     with tab_assign:
-        # studies = fetch_studies() or []
-        studies = []
+        studies = fetch_studies() or []
         status_labels = {
             "registered": "등록됨",
-            "reviewed": "검토 완료",
+            "in_review": "판독 중",
+            "reviewed": "판독 완료",
         }
         reviewers = [u for u in users if u.get("role") == "reviewer"]
 
@@ -117,5 +196,4 @@ def render_admin_ui() -> None:
                 key="admin_select_reviewer",
             )
             if st.button("배정 변경", type="primary", key="btn_change_reviewer"):
-                # handle_change_reviewer(study_id=sid, reviewer_uid=rid)
-                st.write(f"검토 담당자 변경 요청: study_id={sid}, reviewer_uid={rid}")
+                handle_change_reviewer(study_id=sid, reviewer_uid=rid)
