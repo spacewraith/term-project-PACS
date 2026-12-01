@@ -6,3 +6,6 @@ __pycache__/
 .streamlit/secrets.toml
 serviceAccountKey.json
 *-firebase-adminsdk-*.json
+
+data/
+*.dcm
