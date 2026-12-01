@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import streamlit as st
+
 from views.auth_login import render_login_ui
 from views.auth_signup import render_signup_ui
 from views.dicom_list import render_dicom_list_ui
@@ -18,7 +21,27 @@ st.set_page_config(page_title="PACS", layout="wide")
 if "page" not in st.session_state:
     st.session_state["page"] = "login"
 
+PAGES = {
+    "login": ("로그인 화면", render_login_ui),
+    "signup": ("회원가입 화면", render_signup_ui),
+    "list": ("영상 리스트", render_dicom_list_ui),
+    "detail": ("영상 상세", render_dicom_detail_ui),
+    "upload": ("DICOM 등록", render_dicom_upload_ui),
+    "admin": ("관리", render_admin_ui),
+}
+
+# TODO(로그인 구현 후): 로그인하지 않은 사용자는 login/signup 화면만 보이게 하고,
+#   역할별 접근 제한을 추가하세요.
+#   - upload: registrar, admin
+#   - admin : admin
+
 with st.sidebar:
+    user = st.session_state.get("user")
+    if user:
+        st.markdown(f"**{user.get('display_name', '')}**")
+        st.caption(f"{user.get('email', '')} · {user.get('role', '')}")
+        st.divider()
+    
     st.caption("화면 이동 (개발용)")
     if st.button("로그인 화면", use_container_width=True):
         st.session_state["page"] = "login"
@@ -41,18 +64,6 @@ with st.sidebar:
 
 page = st.session_state["page"]
 
-
-if page == "login":
-    render_login_ui()
-if page == "signup":
-    render_signup_ui()
-if page == "list":
-    render_dicom_list_ui()
-if page == "detail":
-    render_dicom_detail_ui()
-if page == "upload":
-    render_dicom_upload_ui()
-if page == "admin":
-    render_admin_ui()
+PAGES.get(page, PAGES["login"])[1]()
     
 
