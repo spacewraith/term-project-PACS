@@ -3,7 +3,7 @@ from views.auth_login import render_login_ui
 from views.auth_signup import render_signup_ui
 from views.dicom_list import render_dicom_list_ui
 from views.dicom_detail import render_dicom_detail_ui
-
+from views.dicom_upload import render_dicom_upload_ui
 
 # 프로그램 시작점
 # page의 값에 따라 다른 화면을 불러온다.
@@ -31,6 +31,9 @@ with st.sidebar:
     if st.button("영상 상세", use_container_width=True):
         st.session_state["page"] = "detail"
         st.rerun()
+    if st.button("영상 등록", use_container_width=True):
+            st.session_state["page"] = "upload"
+            st.rerun()
 
 page = st.session_state["page"]
 
@@ -44,4 +47,6 @@ if page == "list":
     render_dicom_list_ui()
 if page == "detail":
     render_dicom_detail_ui()
+if page == "upload":
+    render_dicom_upload_ui()
 
