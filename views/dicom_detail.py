@@ -1,6 +1,10 @@
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+from firebase_rest import FirebaseError, get_doc
 
 TOOLS = [
     ("🔍 확대/축소", "zoom"),
@@ -49,23 +53,53 @@ def load_study(study_id: str | None) -> dict | None:
        "registered_by_name", "reviewer_name"으로 같이 반환
     4. 반환 형태: studies 문서 필드 + study_id
     """
-    # TODO: 위 내용을 구현한 뒤 아래 샘플 데이터를 지우세요.
-    return {
-        "study_id": study_id or "STD-101",
-        "patient_id": "PT-0001",
-        "patient_name": "HONG GILDONG",
-        "patient_sex": "M",
-        "patient_age": 46,
-        "study_date": "2026-11-02",
-        "modality": "DX",
-        "view_position": "PA",
-        "pixel_spacing": [0.35, 0.35],
-        "dcm_path": "dicom/PT-0001_20261102.dcm",
-        "registered_by_name": "이등록",
-        "reviewer_name": "박판독",
-        "status": "in_review",
-        "report": "",
-    }
+    user = st.session_state.get("user")
+    if not user:
+        st.error("로그인이 필요합니다.")
+        return None
+    if not study_id:
+        return None
+
+    token = user.get("id_token")
+
+    # 1. studies/{study_id} 문서 조회
+    try:
+        study = get_doc("studies", study_id, token)
+    except (FirebaseError, KeyError) as e:
+        st.error(f"검사 정보를 불러오지 못했습니다: {e}")
+        return None
+    if study is None:
+        return None
+
+    # 2. 보기 권한 확인
+    if user.get("role") != "admin" and user.get("uid") not in (study.get("registered_by"), study.get("reviewer")):
+        st.error("이 검사를 볼 권한이 없습니다.")
+        return None
+
+    # 3. 등록자/검토자 uid → 이름 (같은 사람이면 한 번만 조회)
+    names: dict[str, str] = {}
+
+    def _name_of(uid: str | None) -> str:
+        if not uid:
+            return "-"
+        if uid not in names:
+            try:
+                profile = get_doc("users", uid, token) or {}
+            except FirebaseError:
+                profile = {}
+            names[uid] = profile.get("display_name") or "(알 수 없음)"
+        return names[uid]
+
+    study["registered_by_name"] = _name_of(study.get("registered_by"))
+    study["reviewer_name"] = _name_of(study.get("reviewer"))
+
+    # 화면에 그대로 출력하므로 검사일은 "YYYY-MM-DD" 문자열로 변환 (Firestore 에는 datetime 으로 저장됨)
+    if isinstance(study.get("study_date"), datetime):
+        study["study_date"] = study["study_date"].strftime("%Y-%m-%d")
+
+    # 4. 문서 필드 + study_id
+    study["study_id"] = study_id
+    return study
 
 
 def load_dicom_image(dcm_path: str) -> dict:
