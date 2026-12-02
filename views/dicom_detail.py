@@ -1,13 +1,6 @@
-from datetime import datetime
-
 import numpy as np
 import pandas as pd
-import pydicom
 import streamlit as st
-from pydicom.multival import MultiValue
-
-from firebase_rest import FirebaseError, get_doc
-from firebase_storage import download_to_local
 
 TOOLS = [
     ("🔍 확대/축소", "zoom"),
@@ -47,7 +40,7 @@ VIEW_DEFAULTS = {
 # ==========================================
 
 def load_study(study_id: str | None) -> dict | None:
-    """상세 화면에 띄울 검사 문서를 반환하는 함수입니다. O
+    """상세 화면에 띄울 검사 문서를 반환하는 함수입니다.
 
     [구현해야 할 내용]
     1. Firestore studies/{study_id} 문서 조회 (없으면 None 반환)
@@ -56,53 +49,23 @@ def load_study(study_id: str | None) -> dict | None:
        "registered_by_name", "reviewer_name"으로 같이 반환
     4. 반환 형태: studies 문서 필드 + study_id
     """
-    user = st.session_state.get("user")
-    if not user:
-        st.error("로그인이 필요합니다.")
-        return None
-    if not study_id:
-        return None
-
-    token = user.get("id_token")
-
-    # 1. studies/{study_id} 문서 조회
-    try:
-        study = get_doc("studies", study_id, token)
-    except (FirebaseError, KeyError) as e:
-        st.error(f"검사 정보를 불러오지 못했습니다: {e}")
-        return None
-    if study is None:
-        return None
-
-    # 2. 보기 권한 확인
-    if user.get("role") != "admin" and user.get("uid") not in (study.get("registered_by"), study.get("reviewer")):
-        st.error("이 검사를 볼 권한이 없습니다.")
-        return None
-
-    # 3. 등록자/검토자 uid → 이름 (같은 사람이면 한 번만 조회)
-    names: dict[str, str] = {}
-
-    def _name_of(uid: str | None) -> str:
-        if not uid:
-            return "-"
-        if uid not in names:
-            try:
-                profile = get_doc("users", uid, token) or {}
-            except FirebaseError:
-                profile = {}
-            names[uid] = profile.get("display_name") or "(알 수 없음)"
-        return names[uid]
-
-    study["registered_by_name"] = _name_of(study.get("registered_by"))
-    study["reviewer_name"] = _name_of(study.get("reviewer"))
-
-    # 화면에 그대로 출력하므로 검사일은 "YYYY-MM-DD" 문자열로 변환 (Firestore 에는 datetime 으로 저장됨)
-    if isinstance(study.get("study_date"), datetime):
-        study["study_date"] = study["study_date"].strftime("%Y-%m-%d")
-
-    # 4. 문서 필드 + study_id
-    study["study_id"] = study_id
-    return study
+    # TODO: 위 내용을 구현한 뒤 아래 샘플 데이터를 지우세요.
+    return {
+        "study_id": study_id or "STD-101",
+        "patient_id": "PT-0001",
+        "patient_name": "HONG GILDONG",
+        "patient_sex": "M",
+        "patient_age": 46,
+        "study_date": "2026-11-02",
+        "modality": "DX",
+        "view_position": "PA",
+        "pixel_spacing": [0.35, 0.35],
+        "dcm_path": "dicom/PT-0001_20261102.dcm",
+        "registered_by_name": "이등록",
+        "reviewer_name": "박판독",
+        "status": "in_review",
+        "report": "",
+    }
 
 
 def load_dicom_image(dcm_path: str) -> dict:
@@ -116,59 +79,9 @@ def load_dicom_image(dcm_path: str) -> dict:
     4. PhotometricInterpretation이 MONOCHROME1이면 invert=True
     5. 반환 형태: {"pixels": 2차원 배열, "window_center": float, "window_width": float, "invert": bool}
        (@st.cache_resource를 붙이면 같은 파일을 다시 읽지 않아 빨라짐)
-
-    파일은 Firebase Storage 에서 data/<dcm_path> 로 내려받아 읽습니다. (이미 있으면 로컬 파일 사용)
-    읽기에 실패하면 오류 메시지를 표시하고 화면 그리기를 멈춥니다.
     """
-    if not dcm_path:
-        st.error("이 검사에는 DICOM 파일 경로(dcm_path)가 없습니다.")
-        st.stop()
-    try:
-        return _read_dicom(dcm_path)
-    except Exception as e:
-        st.error(f"DICOM 영상을 불러오지 못했습니다: {e}")
-        st.stop()
-
-
-@st.cache_resource(show_spinner="DICOM 영상을 불러오는 중...")
-def _read_dicom(dcm_path: str) -> dict:
-    """load_dicom_image 의 실제 처리 (예외가 나면 캐시하지 않으므로 다음에 다시 시도)"""
-    # 1. Storage → 로컬(data/...) 로 내려받아 읽기
-    local_path = download_to_local(dcm_path)
-    ds = pydicom.dcmread(str(local_path), force=True)
-    if "PixelData" not in ds:
-        raise ValueError("영상 데이터(PixelData)가 없는 DICOM 파일입니다.")
-
-    # 2. 픽셀값(float32) + Rescale 적용
-    pixels = ds.pixel_array.astype(np.float32)
-    if pixels.ndim == 3 and pixels.shape[-1] in (3, 4):  # 컬러 → 흑백
-        pixels = pixels[..., :3].mean(axis=-1)
-    elif pixels.ndim == 3:  # 여러 프레임 → 첫 프레임
-        pixels = pixels[0]
-    slope = float(ds.get("RescaleSlope", 1) or 1)
-    intercept = float(ds.get("RescaleIntercept", 0) or 0)
-    pixels = pixels * slope + intercept
-
-    # 3. Window Center / Width (여러 값이면 첫 번째, 없으면 자동 계산)
-    def _first(value):
-        if value is None:
-            return None
-        if isinstance(value, (list, tuple, MultiValue)):
-            value = value[0] if len(value) else None
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return None
-
-    center, width = _first(ds.get("WindowCenter")), _first(ds.get("WindowWidth"))
-    if center is None or not width or width <= 0:
-        center, width = calc_auto_window(pixels)
-
-    # 4. MONOCHROME1 은 값이 클수록 어두운 영상이므로 반전
-    invert = str(ds.get("PhotometricInterpretation", "")).strip().upper() == "MONOCHROME1"
-
-    # 5. 반환
-    return {"pixels": pixels, "window_center": float(center), "window_width": float(width), "invert": invert}
+    # TODO: 위 내용을 구현한 뒤 아래 샘플 데이터를 지우세요.
+    return {"pixels": _make_sample_xray(), "window_center": 128.0, "window_width": 256.0, "invert": False}
 
 
 def load_annotations(study_id: str) -> list[dict]:
