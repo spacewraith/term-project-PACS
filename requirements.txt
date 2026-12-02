@@ -1,0 +1,10 @@
+streamlit
+streamlit-image-coordinates
+pandas
+
+numpy
+opencv-python-headless
+pydicom
+
+firebase-admin
+requests
