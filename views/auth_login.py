@@ -107,6 +107,10 @@ def render_login_ui(service_name: str = "흉부 X-ray 병변 주석 뷰어") -> 
         with st.container(border=True):
             st.markdown('<div class="login-box-title">로그인</div>', unsafe_allow_html=True)
 
+            flash = st.session_state.pop("flash", None)  # 회원가입 완료 등 이전 화면에서 넘어온 메시지
+            if flash:
+                st.success(flash)
+
             with st.form("login_form", border=False):
                 email = st.text_input("이메일", placeholder="이메일", label_visibility="collapsed")
                 password = st.text_input(
