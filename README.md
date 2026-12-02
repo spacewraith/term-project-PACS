@@ -45,5 +45,5 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 - 영상과 판독문 조회만 가능 (주석·판독문 수정 불가)
 
 ## DICOM 파일 경로
-업로드 된 dcm 파일들은 /data/dicom에 저장합니다.  
+업로드 된 dcm 파일들은 로컬의 /data/dicom 폴더에 저장합니다.  
 **마찬가지로 dicom파일을 깃허브에 올리지 마세요!**
