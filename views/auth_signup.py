@@ -1,9 +1,8 @@
 import re
 
 import streamlit as st
-from firebase_admin import auth
 
-from firebase_db import get_db
+from firebase_rest import FirebaseError, delete_account, query_docs, set_doc, sign_up
 
 EMAIL_PATTERN = r"[^@\s]+@[^@\s]+\.[^@\s]+"
 
@@ -15,10 +14,11 @@ def handle_check_duplicate_email(email: str) -> None:
     """중복확인 버튼 클릭 시 호출되는 함수
 
     1. email 입력 여부 및 이메일 형식 검증 (re 모듈)
-    2. Firebase Authentication에 같은 이메일이 있는지 확인
+    2. Firestore users 컬렉션에 같은 이메일이 있는지 확인
+       (이 프로젝트는 Firebase 이메일 열거 보호가 켜져 있어 Auth API로는 확인 불가.
+        가입 시 Auth 의 EMAIL_EXISTS 오류로 한 번 더 막음)
     3. 결과에 따라 st.success() 또는 st.error() 표시
     4. st.session_state["email_check"], ["email_checked_value"] 저장
-       (중복확인 후 이메일을 바꾸면 다시 확인하게 하기 위함)
     """
     email = email.strip()
     st.session_state["email_check"] = False
@@ -32,28 +32,28 @@ def handle_check_duplicate_email(email: str) -> None:
         return
 
     try:
-        get_db()  # Firebase Admin SDK 초기화
-        auth.get_user_by_email(email)
-    except auth.UserNotFoundError:
-        st.session_state["email_check"] = True
-        st.success("사용 가능한 이메일입니다.")
-        return
-    except Exception as e:
+        exists = bool(query_docs("users", "email", "==", email, limit=1))
+    except (FirebaseError, KeyError) as e:
         st.error(f"중복 확인 중 오류가 발생했습니다: {e}")
         return
 
-    st.error("이미 가입된 이메일입니다.")
+    if exists:
+        st.error("이미 가입된 이메일입니다.")
+    else:
+        st.session_state["email_check"] = True
+        st.success("사용 가능한 이메일입니다.")
 
 
 def handle_signup_submit(email: str, display_name: str, password: str, password_confirm: str) -> None:
     """'회원 가입' 버튼 클릭 시 호출되는 함수
 
-    1. 입력 여부 검사
+    1. 입력 여부 / 이메일 형식 검사
     2. 비밀번호 6자 이상 확인 (Firebase 최소 길이)
     3. 비밀번호 일치 확인
     4. 중복확인 통과 여부 확인
-    5. Firebase Authentication에 계정 생성
+    5. Firebase Authentication 에 계정 생성 (REST signUp)
     6. Firestore users/{uid} 문서 생성 (첫 번째 가입자는 admin, 이후 registrar)
+       실패하면 방금 만든 Auth 계정 삭제(롤백)
     7. 완료 메시지 표시 후 로그인 화면으로 이동
     """
     email = email.strip()
@@ -84,28 +84,34 @@ def handle_signup_submit(email: str, display_name: str, password: str, password_
 
     # 5. Firebase Authentication 계정 생성
     try:
-        db = get_db()
-        user = auth.create_user(email=email, password=password, display_name=display_name)
-    except auth.EmailAlreadyExistsError:
-        st.session_state["email_check"] = False
-        st.error("이미 가입된 이메일입니다.")
+        data = sign_up(email, password)
+    except FirebaseError as e:
+        if e.code == "EMAIL_EXISTS":
+            st.session_state["email_check"] = False
+            st.error("이미 가입된 이메일입니다.")
+        elif e.code.startswith("WEAK_PASSWORD"):
+            st.error("비밀번호는 6자 이상이어야 합니다.")
+        elif e.code == "NETWORK_ERROR":
+            st.error(str(e))
+        else:
+            st.error(f"계정 생성 중 오류가 발생했습니다: {e}")
         return
-    except Exception as e:
-        st.error(f"계정 생성 중 오류가 발생했습니다: {e}")
+    except KeyError:
+        st.error("Firebase 설정(.streamlit/secrets.toml의 [firebase])이 없습니다.")
         return
+
+    uid, id_token = data["localId"], data["idToken"]
 
     # 6. Firestore users/{uid} 문서 생성
     try:
-        is_first_user = not any(db.collection("users").limit(1).stream())
+        is_first_user = not query_docs("users", limit=1, id_token=id_token)
         role = "admin" if is_first_user else "registrar"
-        db.collection("users").document(user.uid).set(
-            {"email": email, "display_name": display_name, "role": role}
-        )
-    except Exception as e:
+        set_doc("users", uid, {"email": email, "display_name": display_name, "role": role}, id_token)
+    except (FirebaseError, KeyError) as e:
         # DB 저장에 실패하면 로그인할 수 없는 계정이 남지 않도록 Auth 계정도 삭제
         try:
-            auth.delete_user(user.uid)
-        except Exception:
+            delete_account(id_token)
+        except FirebaseError:
             pass
         st.error(f"사용자 정보 저장 중 오류가 발생했습니다: {e}")
         return

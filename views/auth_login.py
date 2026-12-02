@@ -1,9 +1,8 @@
 import re
 
-import requests
 import streamlit as st
 
-from firebase_db import get_db, get_web_api_key
+from firebase_rest import FirebaseError, get_doc, sign_in
 
 # ==========================================
 # 동작 함수
@@ -13,10 +12,9 @@ def handle_login_submit(email: str, password: str) -> None:
     """로그인 버튼 클릭 시 호출되는 함수
 
     1. email, password 빈칸 검사 + 이메일 형식 검사 (re 모듈)
-    2. Firebase Authentication REST API로 로그인 요청 (requests 모듈)
-       → 성공하면 응답 JSON의 "localId"가 uid
-    3. Firestore users/{uid} 문서에서 display_name, role 조회
-    4. st.session_state["user"] = {"uid", "email", "display_name", "role"} 저장
+    2. Firebase Authentication REST API로 로그인 → uid, ID 토큰
+    3. Firestore users/{uid} 문서에서 display_name, role 조회 (ID 토큰 사용)
+    4. st.session_state["user"] 저장 (이후 화면에서 Firestore 접근 시 id_token 사용)
     5. st.session_state["page"] = "list" 로 변경 후 st.rerun() 호출
     6. 실패 시 에러 메시지 표시
     """
@@ -30,49 +28,34 @@ def handle_login_submit(email: str, password: str) -> None:
         st.error("올바른 이메일 형식이 아닙니다.")
         return
 
+    # 2. Firebase Authentication 로그인
     try:
-        api_key = get_web_api_key()
-    except (KeyError, FileNotFoundError):
-        st.error("Firebase 설정(.streamlit/secrets.toml의 [firebase] web_api_key)이 없습니다.")
-        return
-
-    # 2. Firebase Authentication 로그인 요청 (REST API)
-    try:
-        res = requests.post(
-            f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={api_key}",
-            json={"email": email, "password": password, "returnSecureToken": True},
-            timeout=10,
-        )
-    except requests.RequestException:
-        st.error("서버에 연결할 수 없습니다. 네트워크를 확인해 주세요.")
-        return
-
-    data = res.json()
-
-    # 6. 로그인 실패
-    if res.status_code != 200:
-        code = data.get("error", {}).get("message", "")
-        if code.startswith("TOO_MANY_ATTEMPTS_TRY_LATER"):
+        data = sign_in(email, password)
+    except FirebaseError as e:
+        if e.code.startswith("TOO_MANY_ATTEMPTS_TRY_LATER"):
             st.error("로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.")
-        elif code == "USER_DISABLED":
+        elif e.code == "USER_DISABLED":
             st.error("비활성화된 계정입니다.")
+        elif e.code == "NETWORK_ERROR":
+            st.error(str(e))
         else:
             st.error("이메일 또는 비밀번호가 올바르지 않습니다.")
         return
-
-    uid = data["localId"]
-
-    # 3. Firestore users/{uid} 문서에서 display_name, role 조회
-    try:
-        user_doc = get_db().collection("users").document(uid).get()
-    except Exception as e:
-        st.error(f"데이터베이스에 연결할 수 없습니다: {e}")
+    except KeyError:
+        st.error("Firebase 설정(.streamlit/secrets.toml의 [firebase])이 없습니다.")
         return
 
-    if not user_doc.exists:
+    uid, id_token = data["localId"], data["idToken"]
+
+    # 3. Firestore users/{uid} 문서 조회
+    try:
+        profile = get_doc("users", uid, id_token)
+    except (FirebaseError, KeyError) as e:
+        st.error(f"사용자 정보를 불러오지 못했습니다: {e}")
+        return
+    if profile is None:
         st.error("사용자 정보가 데이터베이스에 없습니다. 관리자에게 문의해 주세요.")
         return
-    profile = user_doc.to_dict()
 
     # 4. 세션에 사용자 정보 저장
     st.session_state["user"] = {
@@ -80,6 +63,8 @@ def handle_login_submit(email: str, password: str) -> None:
         "email": data["email"],
         "display_name": profile.get("display_name", ""),
         "role": profile.get("role", "registrar"),
+        "id_token": id_token,
+        "refresh_token": data["refreshToken"],
     }
 
     # 5. 목록 화면으로 이동
