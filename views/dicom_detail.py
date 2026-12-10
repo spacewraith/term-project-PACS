@@ -3,11 +3,12 @@ import pandas as pd
 import streamlit as st
 from pathlib import Path
 
-import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_db import get_db
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "best.pt"
 AI_LABEL = "pneumonia"   # ai추론 클래스 이름
+
+db = get_db()
 
 TOOLS = [
     ("🔍 확대/축소", "zoom"),
@@ -208,18 +209,6 @@ def measure_distance(p1: tuple, p2: tuple, pixel_spacing: list | None) -> float 
 # ==========================================
 # 동작 함수 (팀원 구현 영역)
 # ==========================================
-@st.cache_resource(show_spinner=False)
-def get_db():
-    """Firestore 클라이언트 (앱 전체에서 한 번만 초기화)"""
-    if not firebase_admin._apps:
-        # secrets.toml에 경로가 있으면 사용, 없으면 app.py 옆의 serviceAccountKey.json
-        try:
-            key_path = st.secrets["firebase"]["service_account_path"]
-        except Exception:
-            key_path = "serviceAccountKey.json"
-        key_file = Path(__file__).resolve().parent.parent / key_path
-        firebase_admin.initialize_app(credentials.Certificate(str(key_file)))
-    return firestore.client()
 
 def handle_select_tool(tool_name: str) -> None:
     """좌측 도구 버튼 클릭 시 호출되는 함수입니다.
@@ -238,7 +227,7 @@ def save_annotation(study_id: str, annotation: dict) -> str:
     1. studies/{study_id}/annotations 에 문서 추가
     2. 검사 status가 "registered"(판독 대기)면 "in_review"(판독 중)로 변경
     """
-    study_ref = get_db().collection("studies").document(study_id)
+    study_ref = db.collection("studies").document(study_id)
 
     # Firestore에 저장할 수 있는 기본 자료형(float, str, None)으로 정리
     data = {
@@ -272,12 +261,15 @@ def handle_save_annotation(study_id: str, annotation: dict) -> None:
 
     # ai 기능 구현하면서 제가 같이 구현했습니다.
     # 구현할 필요 없어요(202212129)
-    save_annotation(study_id, annotation)
+    try:
+        save_annotation(study_id, annotation)
+    except Exception as e:
+        st.error(f"주석 저장 중 오류가 발생했습니다: {e}")
+        return
+    
     st.session_state["pending_points"] = []
     st.toast("주석을 저장했습니다.")
     st.rerun()
-    st.write(f"주석 저장 버튼 클릭: study_id={study_id}, annotation={annotation}")
-
 
 def handle_delete_annotation(study_id: str, annotation_id: str) -> None:
     """주석 목록의 '삭제' 버튼 클릭 시 호출되는 함수입니다.
