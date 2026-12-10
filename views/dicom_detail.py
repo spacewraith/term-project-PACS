@@ -1,6 +1,10 @@
 import numpy as np
 import pandas as pd
 import streamlit as st
+from pathlib import Path
+
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "best.pt"
+AI_LABEL = "pneumonia"   # ai추론 클래스 이름
 
 TOOLS = [
     ("🔍 확대/축소", "zoom"),
@@ -14,6 +18,7 @@ TOOLS = [
 ]
 STATUS_LABELS = {"registered": "판독 대기", "in_review": "판독 중", "reviewed": "판독 완료"}
 LESION_LABELS = {
+    "pneumonia": "폐렴 (Pneumonia)",
     "nodule": "결절 (Nodule)",
     "mass": "종괴 (Mass)",
     "consolidation": "경화 (Consolidation)",
@@ -24,7 +29,7 @@ LESION_LABELS = {
     "other": "기타",
 }
 LABEL_COLORS = {
-    "nodule": "#FF3B30", "mass": "#FF9500", "consolidation": "#FFCC00", "effusion": "#34C759",
+    "pneumonia": "#FF6B00", "nodule": "#FF3B30", "mass": "#FF9500", "consolidation": "#FFCC00", "effusion": "#34C759",
     "pneumothorax": "#AF52DE", "cardiomegaly": "#FF2D55", "measurement": "#00E5FF", "other": "#5AC8FA",
 }
 SHAPES = {"rect": "사각형", "ellipse": "타원", "arrow": "화살표", "line": "직선"}
@@ -273,6 +278,16 @@ def _make_sample_xray(size: int = 400) -> np.ndarray:
     img += 0.3 * np.exp(-(((x - 0.54) / 0.11) ** 2 + ((y - 0.63) / 0.11) ** 2) * 2)  # 심장
     img += 0.25 * np.exp(-(((x - 0.33) / 0.025) ** 2 + ((y - 0.38) / 0.025) ** 2))  # 결절
     return (np.clip(img, 0, 1) * 255).astype(np.uint8)
+
+# ==========================================
+# AI 추론 (폐렴 탐지)
+# ==========================================
+@st.cache_resource(show_spinner="AI 모델을 불러오는 중...")
+def load_ai_model():
+    """cache_resource를 이용해 ai모델을 한 번만 불러와 재사용한다."""
+    from ultralytics import YOLO  # ultralytics가 없어도 다른 기능은 동작하도록 함수 안에서 import
+
+    return YOLO(str(MODEL_PATH))
 
 
 # ==========================================
@@ -549,8 +564,7 @@ def render_dicom_detail_ui() -> None:
             conf = st.slider("신뢰도 기준", 0.05, 0.90, 0.25, 0.05, key="ai_conf",
                              help="낮추면 더 많이 찾지만 잘못 찾는 경우도 늘어납니다.")
             if st.button("🤖 폐렴 위치 찾기", type="primary", use_container_width=True, key="btn_ai_infer"):
-                #handle_ai_inference(study["study_id"], image_data, conf)
-                st.write("버튼클릭")
+                load_ai_model()
 
         st.checkbox("주석 표시", value=True, key="show_annotations")
         if st.button("보기 전체 초기화", use_container_width=True):
