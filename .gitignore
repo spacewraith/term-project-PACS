@@ -9,3 +9,5 @@ serviceAccountKey.json
 
 data/
 *.dcm
+
+models/
