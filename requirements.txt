@@ -8,3 +8,5 @@ pydicom
 
 firebase-admin
 requests
+
+ultralytics
