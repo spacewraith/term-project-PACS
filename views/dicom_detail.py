@@ -544,6 +544,14 @@ def render_dicom_detail_ui() -> None:
             st.markdown('<div class="detail-heading">옵션</div>', unsafe_allow_html=True)
             _render_tool_options(active_tool, study, pixels)
 
+        with st.container(border=True):
+            st.markdown('<div class="detail-heading">AI 추론</div>', unsafe_allow_html=True)
+            conf = st.slider("신뢰도 기준", 0.05, 0.90, 0.25, 0.05, key="ai_conf",
+                             help="낮추면 더 많이 찾지만 잘못 찾는 경우도 늘어납니다.")
+            if st.button("🤖 폐렴 위치 찾기", type="primary", use_container_width=True, key="btn_ai_infer"):
+                #handle_ai_inference(study["study_id"], image_data, conf)
+                st.write("버튼클릭")
+
         st.checkbox("주석 표시", value=True, key="show_annotations")
         if st.button("보기 전체 초기화", use_container_width=True):
             _reset_view()
