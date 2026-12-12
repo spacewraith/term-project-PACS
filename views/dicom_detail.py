@@ -1,6 +1,14 @@
 import numpy as np
 import pandas as pd
 import streamlit as st
+from pathlib import Path
+
+from firebase_db import get_db
+
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "best.pt"
+AI_LABEL = "pneumonia"   # ai추론 클래스 이름
+
+db = get_db()
 
 TOOLS = [
     ("🔍 확대/축소", "zoom"),
@@ -14,6 +22,7 @@ TOOLS = [
 ]
 STATUS_LABELS = {"registered": "판독 대기", "in_review": "판독 중", "reviewed": "판독 완료"}
 LESION_LABELS = {
+    "pneumonia": "폐렴 (Pneumonia)",
     "nodule": "결절 (Nodule)",
     "mass": "종괴 (Mass)",
     "consolidation": "경화 (Consolidation)",
@@ -24,7 +33,7 @@ LESION_LABELS = {
     "other": "기타",
 }
 LABEL_COLORS = {
-    "nodule": "#FF3B30", "mass": "#FF9500", "consolidation": "#FFCC00", "effusion": "#34C759",
+    "pneumonia": "#FF6B00", "nodule": "#FF3B30", "mass": "#FF9500", "consolidation": "#FFCC00", "effusion": "#34C759",
     "pneumothorax": "#AF52DE", "cardiomegaly": "#FF2D55", "measurement": "#00E5FF", "other": "#5AC8FA",
 }
 SHAPES = {"rect": "사각형", "ellipse": "타원", "arrow": "화살표", "line": "직선"}
@@ -212,6 +221,31 @@ def handle_select_tool(tool_name: str) -> None:
     # TODO: 위 내용을 구현한 뒤 아래 줄을 지우세요.
     st.write(f"{tool_name} 버튼 클릭")
 
+def save_annotation(study_id: str, annotation: dict) -> str:
+    """주석 1개를 Firestore에 저장하고 새 주석 ID를 반환한다.
+
+    1. studies/{study_id}/annotations 에 문서 추가
+    2. 검사 status가 "registered"(판독 대기)면 "in_review"(판독 중)로 변경
+    """
+    study_ref = db.collection("studies").document(study_id)
+
+    # Firestore에 저장할 수 있는 기본 자료형(float, str, None)으로 정리
+    data = {
+        "type": annotation["type"],
+        "points": [{"x": float(p["x"]), "y": float(p["y"])} for p in annotation["points"]],
+        "label": annotation["label"],
+        "length_mm": float(annotation["length_mm"]) if annotation.get("length_mm") is not None else None,
+        "memo": annotation.get("memo", ""),
+        "color": annotation.get("color", "#FF3B30"),
+    }
+    _, ann_ref = study_ref.collection("annotations").add(data)
+
+    study = study_ref.get().to_dict() or {}
+    if study.get("status") == "registered":
+        study_ref.update({"status": "in_review"})
+
+    return ann_ref.id
+
 
 def handle_save_annotation(study_id: str, annotation: dict) -> None:
     """'측정값 저장' 또는 '주석 저장' 버튼 클릭 시 호출되는 함수입니다.
@@ -224,9 +258,18 @@ def handle_save_annotation(study_id: str, annotation: dict) -> None:
     4. st.session_state["pending_points"] = [] 로 초기화
     5. st.toast("주석을 저장했습니다.") 후 st.rerun()
     """
-    # TODO: 위 내용을 구현한 뒤 아래 줄을 지우세요.
-    st.write(f"주석 저장 버튼 클릭: study_id={study_id}, annotation={annotation}")
 
+    # ai 기능 구현하면서 제가 같이 구현했습니다.
+    # 구현할 필요 없어요(202212129)
+    try:
+        save_annotation(study_id, annotation)
+    except Exception as e:
+        st.error(f"주석 저장 중 오류가 발생했습니다: {e}")
+        return
+    
+    st.session_state["pending_points"] = []
+    st.toast("주석을 저장했습니다.")
+    st.rerun()
 
 def handle_delete_annotation(study_id: str, annotation_id: str) -> None:
     """주석 목록의 '삭제' 버튼 클릭 시 호출되는 함수입니다.
@@ -273,6 +316,86 @@ def _make_sample_xray(size: int = 400) -> np.ndarray:
     img += 0.3 * np.exp(-(((x - 0.54) / 0.11) ** 2 + ((y - 0.63) / 0.11) ** 2) * 2)  # 심장
     img += 0.25 * np.exp(-(((x - 0.33) / 0.025) ** 2 + ((y - 0.38) / 0.025) ** 2))  # 결절
     return (np.clip(img, 0, 1) * 255).astype(np.uint8)
+
+# ==========================================
+# AI 추론 (폐렴 탐지)
+# ==========================================
+@st.cache_resource(show_spinner="AI 모델을 불러오는 중...")
+def load_ai_model():
+    """cache_resource를 이용해 ai모델을 한 번만 불러와 재사용한다."""
+    from ultralytics import YOLO  # ultralytics가 없어도 다른 기능은 동작하도록 함수 안에서 import
+
+    return YOLO(str(MODEL_PATH))
+
+def run_ai_inference(image_data: dict, conf: float = 0.25) -> list[dict]:
+    """원본 영상에서 폐렴 의심 부위를 찾아 주석(dict) 목록으로 반환한다.
+
+    - 사용자가 조절한 밝기/회전/확대가 아니라 DICOM 기본 Window를 적용한 '원본 방향' 영상을 넣는다.
+      → YOLO 결과 좌표가 곧 원본 픽셀 좌표가 되어 그대로 저장할 수 있다.
+    - conf: 이 값보다 신뢰도가 낮은 박스는 버린다.
+    """
+    # 1) DICOM → 0~255 영상 (학습할 때 이미지를 만든 방식과 같아야 결과가 좋음)
+    image = apply_window(
+        image_data["pixels"],
+        image_data["window_center"],
+        image_data["window_width"],
+        image_data.get("invert", False),
+    )
+    image = _to_displayable(image)          # apply_window 구현 전에도 uint8이 되도록
+
+    # 2) 흑백(H, W) → 3채널(H, W, 3). YOLO는 3채널 입력을 받는다.
+    if image.ndim == 2:
+        image = np.stack([image] * 3, axis=-1)
+
+    # 3) 추론 (640으로 줄였다가 결과 좌표는 원래 크기로 자동 복원됨)
+    result = load_ai_model().predict(image, imgsz=640, conf=conf, verbose=False)[0]
+
+    # 4) 박스 → 주석 형식
+    boxes = result.boxes.xyxy.cpu().numpy()     # [[x1, y1, x2, y2], ...]
+    scores = result.boxes.conf.cpu().numpy()    # [0.87, ...]
+    annotations = []
+    for (x1, y1, x2, y2), score in zip(boxes, scores):
+        annotations.append({
+            "type": "rect",
+            "points": [
+                {"x": round(float(x1), 1), "y": round(float(y1), 1)},
+                {"x": round(float(x2), 1), "y": round(float(y2), 1)},
+            ],
+            "label": AI_LABEL,
+            "length_mm": None,
+            "memo": f"AI 추론 (신뢰도 {score:.2f})",
+            "color": LABEL_COLORS[AI_LABEL],
+        })
+    return annotations
+
+def handle_ai_inference(study_id: str, image_data: dict, conf: float) -> None:
+    """'AI 추론' 버튼 클릭 시 호출: 폐렴 위치를 찾아 사각형 주석으로 자동 추가"""
+    if not MODEL_PATH.exists():
+        st.error(f"모델 파일이 없습니다: {MODEL_PATH}")
+        return
+    try:
+        with st.spinner("AI가 폐렴 의심 부위를 찾는 중..."):
+            annotations = run_ai_inference(image_data, conf)
+    except ImportError:
+        st.error("ultralytics가 설치되어 있지 않습니다. `pip install ultralytics` 후 다시 실행하세요.")
+        return
+    except Exception as e:
+        st.error(f"AI 추론 중 오류가 발생했습니다: {e}")
+        return
+
+    if not annotations:
+        st.info("폐렴 의심 부위를 찾지 못했습니다. 신뢰도 기준을 낮춰 보세요.")
+        return
+
+    try:
+        for ann in annotations:
+            save_annotation(study_id, ann)
+    except Exception as e:
+        st.error(f"주석 저장 중 오류가 발생했습니다: {e}")
+        return
+
+    st.toast(f"AI 주석 {len(annotations)}개를 추가했습니다.")
+    st.rerun()
 
 
 # ==========================================
@@ -543,6 +666,13 @@ def render_dicom_detail_ui() -> None:
         with st.container(border=True):
             st.markdown('<div class="detail-heading">옵션</div>', unsafe_allow_html=True)
             _render_tool_options(active_tool, study, pixels)
+
+        with st.container(border=True):
+            st.markdown('<div class="detail-heading">AI 추론</div>', unsafe_allow_html=True)
+            conf = st.slider("신뢰도 기준", 0.05, 0.90, 0.25, 0.05, key="ai_conf",
+                             help="낮추면 더 많이 찾지만 잘못 찾는 경우도 늘어납니다.")
+            if st.button("폐렴 위치 찾기", type="primary", use_container_width=True, key="btn_ai_infer"):
+                handle_ai_inference(study["study_id"], image_data, conf)
 
         st.checkbox("주석 표시", value=True, key="show_annotations")
         if st.button("보기 전체 초기화", use_container_width=True):

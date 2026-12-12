@@ -1,10 +1,55 @@
-"""Firebase(Firestore / Storage) 연결 공용 모듈
+"""
+Firebase와 관련된 함수를 작성한 파일입니다.
 
 사용법:
-    from firebase_db import get_db, get_bucket, get_web_api_key
+collection은 표 하나이고("users", "studies" 등)
+document는 표에 있는 하나의 행이라고 생각하시면 됩니다. ("users" 컬렉션에 있는 하나의 user에 대한 정보)
 
-    db = get_db()
-    doc = db.collection("users").document(uid).get()
+from firebase_db import get_db
+from google.cloud.firestore_v1.base_query import FieldFilter
+
+db = get_db()
+
+컬렉션 객체 
+    # 이름이 "studies"인 collection
+    db.collection("studies")
+
+document 하나 읽기 
+    # studies 컬렉션의 id가 study_id인 document
+    snap = db.collection("studies").document(study_id).get()
+    study = {"study_id": snap.id, **snap.to_dict()} if snap.exists else None
+
+조건 검색 
+    # studies collection에서 "reviewer" 필드가 uid와 같은 document들
+    query = get_db().collection("studies").where(filter=FieldFilter("reviewer", "==", uid))
+    studies = [{"study_id": d.id, **d.to_dict()} for d in query.stream()]
+
+하위 컬렉션 읽기 (collection 안에 있는 collection)
+    # studies collection 안에 id가 study_id인 문서가 가진 annotations collection
+    
+    docs = get_db().collection("studies").document(study_id).collection("annotations").stream()
+    annotations = [{"annotation_id": d.id, **d.to_dict()} for d in docs]
+
+추가 (ID 자동 생성)
+    # studies collection에 "patient_id" 필드가 "PT-0001", "status" 필드가 "registered"인 document를 추가
+    _, ref = get_db().collection("studies").add({"patient_id": "PT-0001", "status": "registered"})
+    new_id = ref.id
+
+[추가 (ID 지정, 같은 ID가 있으면 덮어씀)]
+    # users collection에 id가 uid인 document 추가
+    get_db().collection("users").document(uid).set({"email": email, "display_name": name, "role": "registrar"})
+
+[일부 필드 수정]
+    # studies collection에서 id가 study_id인 document의 report와 status 필드 수정 
+    get_db().collection("studies").document(study_id).update({"report": text, "status": "reviewed"})
+
+[삭제]
+    # studies의 하위 collection인 annotations에서 document 하나 삭제
+    get_db().collection("studies").document(study_id).collection("annotations").document(annotation_id).delete()
+
+[Storage 버킷] (DICOM/PNG 파일 저장은 firebase_storage.py 사용)
+    from firebase_db import get_bucket
+    bucket = get_bucket()
 
 설정값은 .streamlit/secrets.toml 의 [firebase] 섹션에서 읽습니다.
     web_api_key          : Firebase 웹 API 키 (Authentication REST API용)
