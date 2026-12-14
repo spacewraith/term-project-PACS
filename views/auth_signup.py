@@ -152,7 +152,12 @@ def render_signup_ui(service_name: str = "회원가입"):
     _, center_col, _ = st.columns([1, 1.35, 1])
 
     with center_col:
+        st.markdown('<div class="auth-logo">🩻</div>', unsafe_allow_html=True)
         st.markdown(f'<div class="service-title">{service_name}</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="service-subtitle">가입 후 관리자가 역할(등록자 / 검토자)을 지정합니다</div>',
+            unsafe_allow_html=True,
+        )
 
         with st.container(border=True):
             email_col, dup_col = st.columns([3.2, 1], vertical_alignment="center")
