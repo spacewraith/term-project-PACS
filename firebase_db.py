@@ -10,23 +10,22 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 
 db = get_db()
 
-컬렉션 객체 
+컬렉션 객체
     # 이름이 "studies"인 collection
     db.collection("studies")
 
-document 하나 읽기 
+document 하나 읽기
     # studies 컬렉션의 id가 study_id인 document
     snap = db.collection("studies").document(study_id).get()
     study = {"study_id": snap.id, **snap.to_dict()} if snap.exists else None
 
-조건 검색 
+조건 검색
     # studies collection에서 "reviewer" 필드가 uid와 같은 document들
     query = get_db().collection("studies").where(filter=FieldFilter("reviewer", "==", uid))
     studies = [{"study_id": d.id, **d.to_dict()} for d in query.stream()]
 
 하위 컬렉션 읽기 (collection 안에 있는 collection)
     # studies collection 안에 id가 study_id인 문서가 가진 annotations collection
-    
     docs = get_db().collection("studies").document(study_id).collection("annotations").stream()
     annotations = [{"annotation_id": d.id, **d.to_dict()} for d in docs]
 
@@ -40,12 +39,16 @@ document 하나 읽기
     get_db().collection("users").document(uid).set({"email": email, "display_name": name, "role": "registrar"})
 
 [일부 필드 수정]
-    # studies collection에서 id가 study_id인 document의 report와 status 필드 수정 
+    # studies collection에서 id가 study_id인 document의 report와 status 필드 수정
     get_db().collection("studies").document(study_id).update({"report": text, "status": "reviewed"})
 
 [삭제]
     # studies의 하위 collection인 annotations에서 document 하나 삭제
     get_db().collection("studies").document(study_id).collection("annotations").document(annotation_id).delete()
+
+[uid → 이름]
+    names = get_user_names()          # {"uid1": "홍길동", ...}
+    names.get(study["reviewer"], "-")
 
 """
 
@@ -56,6 +59,7 @@ import streamlit as st
 from firebase_admin import credentials, firestore
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+
 
 @st.cache_resource(show_spinner=False)
 def get_db():
@@ -70,6 +74,16 @@ def get_db():
         firebase_admin.initialize_app(cred)
     return firestore.client()
 
+
 def get_web_api_key() -> str:
     """로그인(REST API)에 필요한 웹 API 키"""
     return st.secrets["firebase"]["web_api_key"]
+
+
+def get_user_names() -> dict[str, str]:
+    """uid → 이름(display_name) 사전. registered_by, reviewer를 화면에 이름으로 보여줄 때 사용"""
+    names = {}
+    for d in get_db().collection("users").stream():
+        data = d.to_dict() or {}
+        names[d.id] = data.get("display_name") or data.get("email") or d.id
+    return names
