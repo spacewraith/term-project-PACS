@@ -101,6 +101,9 @@ def handle_update_role(uid: str, role: str) -> None:
     3. 사용자 이름 캐시가 있다면 초기화, st.toast("역할을 변경했습니다.") 후 st.rerun() 호출
     """
     me = st.session_state.get("user") or {}
+    if me.get("role") != "admin":  # 화면과 별개로 데이터 변경 경로에서도 권한 확인
+        st.error("관리자만 변경할 수 있습니다.")
+        return
 
     # 1. 자기 자신의 관리자 권한 해제 방지
     #    (관리자만 이 화면을 쓰므로, 이 검사만으로 관리자가 0명이 되는 일도 막힘)
@@ -131,6 +134,9 @@ def handle_change_reviewer(study_id: str, reviewer_uid: str) -> None:
     1. Firestore studies/{study_id} 문서의 reviewer를 reviewer_uid로 갱신
     2. st.toast("검토 담당자를 변경했습니다.") 후 st.rerun() 호출
     """
+    if (st.session_state.get("user") or {}).get("role") != "admin":  # 데이터 변경 경로 권한 확인
+        st.error("관리자만 변경할 수 있습니다.")
+        return
     if not study_id or not reviewer_uid:
         st.error("검사와 검토 담당자를 선택해 주세요.")
         return
@@ -159,6 +165,8 @@ def handle_change_reviewer(study_id: str, reviewer_uid: str) -> None:
 
 def render_admin_ui() -> None:
     st.markdown('<div class="list-page-title">관리</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-subtitle">사용자 역할과 검사의 검토 담당자를 관리합니다</div>',
+                unsafe_allow_html=True)
     tab_users, tab_assign = st.tabs(["사용자 역할", "검토 담당자 배정"])
 
     users = fetch_users() or []
@@ -217,7 +225,7 @@ def render_admin_ui() -> None:
     with tab_assign:
         studies = fetch_studies() or []
         status_labels = {
-            "registered": "등록됨",
+            "registered": "판독 대기",
             "in_review": "판독 중",
             "reviewed": "판독 완료",
         }
