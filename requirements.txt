@@ -5,6 +5,8 @@ pandas
 numpy
 opencv-python-headless
 pydicom
+pylibjpeg              # JPEG 압축된 DICOM(RSNA 데이터 등) 읽기용
+pylibjpeg-libjpeg
 
 firebase-admin
 requests
