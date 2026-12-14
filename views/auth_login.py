@@ -38,9 +38,14 @@ def handle_login_submit(email: str, password: str) -> None:
 
     # 2. Firebase Authentication REST API 로 로그인 요청
     try:
+        api_key = get_web_api_key()
+    except Exception:
+        st.error("`.streamlit/secrets.toml`에 web_api_key가 없습니다. README의 실행 방법을 확인하세요.")
+        return
+    try:
         res = requests.post(
             SIGN_IN_URL,
-            params={"key": get_web_api_key()},
+            params={"key": api_key},
             json={"email": email, "password": password, "returnSecureToken": True},
             timeout=10,
         )
@@ -50,7 +55,10 @@ def handle_login_submit(email: str, password: str) -> None:
 
     # 6. 실패 처리
     if res.status_code != 200:
-        code = res.json().get("error", {}).get("message", "")
+        try:
+            code = res.json().get("error", {}).get("message", "")
+        except ValueError:  # JSON이 아닌 응답(서버 오류 페이지 등)
+            code = ""
         if code.startswith("TOO_MANY_ATTEMPTS_TRY_LATER"):
             st.error("로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.")
         else:
@@ -103,7 +111,9 @@ def render_login_ui(service_name: str = "흉부 X-ray 병변 주석 뷰어") -> 
     _, center_col, _ = st.columns([1, 1.3, 1])
 
     with center_col:
+        st.markdown('<div class="auth-logo">🩻</div>', unsafe_allow_html=True)
         st.markdown(f'<div class="service-title">{service_name}</div>', unsafe_allow_html=True)
+        st.markdown('<div class="service-subtitle">교육용 웹 PACS</div>', unsafe_allow_html=True)
 
         with st.container(border=True):
             st.markdown('<div class="login-box-title">로그인</div>', unsafe_allow_html=True)
