@@ -1,0 +1,12 @@
+[theme]
+# 의료 영상 뷰어에 맞춘 어두운 테마
+base = "dark"
+primaryColor = "#14B8A6"            # 강조색 (type="primary" 버튼, 슬라이더 등)
+backgroundColor = "#0B1220"         # 페이지 배경
+secondaryBackgroundColor = "#131C2E" # 입력칸, 사이드바 배경
+textColor = "#E2E8F0"
+font = "sans serif"
+
+[server]
+# DICOM 업로드 최대 크기 (MB)
+maxUploadSize = 200
